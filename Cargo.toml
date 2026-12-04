@@ -1,0 +1,16 @@
+[package]
+name = "hrpc-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+description = "Rust code generator for Holepunch hrpc.json specs over bare-rpc-rs and hyperschema-rs"
+keywords = ["hrpc", "bare-rpc", "hyperschema", "codegen", "holepunch"]
+categories = ["development-tools::build-utils", "network-programming"]
+
+[lib]
+name = "hrpc"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
