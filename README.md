@@ -4,16 +4,24 @@
 
 ## What It Generates
 
-Given an `hrpc.json` spec and the path to your generated `hyperschema` module, `hrpc::generate` / `hrpc::build` emits a single Rust file containing:
+Given an `hrpc.json` spec and the path to your generated `hyperschema` module, `hrpc::generate` and `hrpc::build` emit a single Rust source file containing:
 
-- `pub mod commands`: `u64` command ID constants derived from each handler's `id` and `name`.
-- `pub struct HrpcClient`: Typed wrapper around `bare_rpc::Rpc` with:
-  - Unary request/response methods (`async fn ... -> bare_rpc::Result<Res>`).
-  - Server-streaming methods returning `bare_rpc::IncomingStream` (for `raw`/`buffer`) or `TypedStream<Res>` (for schema-decoded streams).
-  - Fire-and-forget event methods (`fn ... -> bare_rpc::Result<()>`) for `send: true` or response-less handlers.
-- `pub trait HrpcHandler` and `pub fn into_router<H: HrpcHandler>(Arc<H>) -> bare_rpc::CommandRouter`: Server-side dispatch with request decoding and cancellation signals.
+- `pub mod commands`: `u64` command ID constants in `SCREAMING_SNAKE_CASE` derived from each handler's `id` and `name`.
+- `pub struct TypedStream<T>`: Async wrapper around `bare_rpc::IncomingStream` with `next(&mut self) -> Option<bare_rpc::Result<T>>` and `cancel(self, reason: bare_rpc::RemoteError)` for schema-decoded server streams.
+- `pub struct HrpcClient`: Cloneable wrapper around `bare_rpc::Rpc` (`HrpcClient::new(rpc)`, `rpc(&self)`) with one method per handler:
+  - Unary request/response: `pub async fn <name>(&self, val: &Req) -> bare_rpc::Result<Res>`.
+  - Raw server-streaming (`"name": "raw"` or `"buffer"` with `"stream": true`): `pub async fn <name>(&self, val: &Req) -> bare_rpc::Result<bare_rpc::IncomingStream>`.
+  - Typed server-streaming (`"stream": true` with a schema or primitive type): `pub async fn <name>(&self, val: &Req) -> bare_rpc::Result<TypedStream<Res>>`.
+  - Fire-and-forget events (`"send": true` or omitted `response`): `pub fn <name>(&self, val: &Req) -> bare_rpc::Result<()>`.
+- `pub trait HrpcHandler: Send + Sync + 'static`: Async server trait with `on_<name>` methods receiving decoded requests, `bare_rpc::CancelSignal` (for unary and streaming handlers), and `bare_rpc::OutgoingStream` (for streaming handlers).
+- `pub fn into_router<H: HrpcHandler>(handler: Arc<H>) -> bare_rpc::CommandRouter`: Wires all handlers onto a `bare_rpc::CommandRouter`, rejecting malformed request payloads with `bare_rpc::RemoteError`.
 
-Built-in primitive type bindings supported alongside `@namespace/type` schema references: `buffer`/`raw` (`bare_rpc::Bytes`), `string`/`utf8` (`String`), `uint` (`u64`), `int` (`i64`), and `bool`. The crate uses `#![forbid(unsafe_code)]`.
+### Type Bindings and Errors
+
+- Built-in primitive bindings: `buffer`/`raw` (`bare_rpc::Bytes`), `string`/`utf8` (`String`), `uint` (`u64`), `int` (`i64`), and `bool`.
+- Schema references: `@namespace/item-name` maps to `<schema_module>::<snake_ns>::<CamelItem>` encoded via `compact_encoding::{encode, decode}`.
+- `hrpc::Error` variants: `Io(std::io::Error)`, `Json(serde_json::Error)`, `Invalid(String)`, and `NoOutDir`.
+- Enforces `#![forbid(unsafe_code)]`.
 
 ## Quickstart
 
@@ -24,7 +32,7 @@ Add `hrpc-rs` as a build dependency (requires Rust 1.90+, edition 2024):
 hrpc-rs = { git = "https://github.com/ayooooo123/hrpc-rs" }
 ```
 
-Invoke `hrpc::build` from `build.rs` (it writes `OUT_DIR/<out_file>` and emits `cargo:rerun-if-changed`):
+Invoke `hrpc::build` from `build.rs` (writes `OUT_DIR/<out_file>` and emits `cargo:rerun-if-changed`):
 
 ```rust
 // build.rs
@@ -45,7 +53,7 @@ fn main() {
 }
 ```
 
-Include the generated file in your crate:
+Include the generated modules in your crate:
 
 ```rust
 pub mod ipc_schema {
